@@ -3,6 +3,9 @@
 (function(){
   var TAU=Math.PI*2, still=matchMedia('(prefers-reduced-motion:reduce)').matches;
   var DPR=Math.min(1.5,window.devicePixelRatio||1);
+  /* light mode: for pale page backgrounds the dots are drawn with normal blending and a coloured core */
+  var TINT=window.LASER_TINT||[236,198,150];
+  var LIGHT=!!window.LASER_LIGHT, BLEND=LIGHT?"source-over":"lighter";
 
   /* ---------- форма бабочки: правая половина, ось тела x=0, единицы около 1 ---------- */
   function bez(p0,p1,p2,p3,n,out){ for(var i=0;i<=n;i++){ var t=i/n,u=1-t; out.push([u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0], u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]]); } return out; }
@@ -27,21 +30,22 @@
   var sprites={};
   function sprite(rgb){ var k=rgb.join(); if(sprites[k])return sprites[k];
     var c=document.createElement('canvas'), s=32; c.width=c.height=s; var g=c.getContext('2d'), r=g.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
+    if(LIGHT){ r.addColorStop(0,'rgba('+rgb+',1)'); r.addColorStop(.2,'rgba('+rgb+',.75)'); r.addColorStop(.45,'rgba('+rgb+',.14)'); r.addColorStop(1,'rgba('+rgb+',0)'); g.fillStyle=r; g.fillRect(0,0,s,s); return sprites[k]=c; }
     r.addColorStop(0,'rgba(255,255,255,1)'); r.addColorStop(.12,'rgba(255,255,255,.9)'); r.addColorStop(.22,'rgba('+rgb+',.55)'); r.addColorStop(.42,'rgba('+rgb+',.08)'); r.addColorStop(1,'rgba('+rgb+',0)');
     g.fillStyle=r; g.fillRect(0,0,s,s); return sprites[k]=c; }
 
   /* ---------- бабочка ----------
      o: x,y центр в px; size; rot; flap фаза взмаха; prog доля контура, которую проектор уже прочертил; a яркость; rgb цвет.
      Возвращает точку, которую проектор рисует сейчас (для луча от источника) */
-  var BLUE=[118,146,255];
+  var BLUE=TINT;
   function drawButterfly(g,o){
     var size=o.size, cs=Math.cos(o.rot||0), sn=Math.sin(o.rot||0), open=.2+.8*Math.abs(Math.cos(o.flap*Math.PI)), lift=Math.sin(o.flap*TAU)*.05;
     var rgb=o.rgb||BLUE, spr=sprite(rgb), dot=Math.max(2.6,size*.06), S=shapeAt(Math.max(.04,7.5/size));
     var lim=(o.prog==null?1:o.prog)*S.tot, n=0, head=null;
-    g.save(); g.globalCompositeOperation='lighter'; g.strokeStyle='rgb('+rgb+')'; g.lineWidth=1;
+    g.save(); g.globalCompositeOperation=BLEND; g.strokeStyle='rgb('+rgb+')'; g.lineWidth=1;
     for(var li=0;li<S.L.length;li++){ var pts=S.L[li][0], br=S.L[li][1], sides=S.L[li][2]?[1,-1]:[0];
       for(var si=0;si<sides.length;si++){ var side=sides[si], first=null;
-        g.globalAlpha=.15*br*o.a; g.beginPath();
+        g.globalAlpha=(LIGHT?.32:.15)*br*o.a; g.beginPath();
         for(var i=0;i<pts.length;i++){ if(n++>lim)break;
           var px=side?side*pts[i][0]*open:pts[i][0], py=pts[i][1]+(side?lift*pts[i][0]:0);
           var X=o.x+(px*cs-py*sn)*size, Y=o.y+(px*sn+py*cs)*size; head=[X,Y];
@@ -67,7 +71,7 @@
 
   /* ---------- небо: звёзды и лучи проекторов ---------- */
   function sky(c){ var F=full(c), g=F.g, stars=[], haze=[], t0=performance.now();
-    var star=sprite([200,214,255]);
+    var star=sprite([255,232,204]);
     function seed(){ stars=[]; var n=Math.round(F.W()*F.H()/2300);
       for(var i=0;i<n;i++)stars.push({x:Math.random(),y:Math.random(),r:.35+Math.pow(Math.random(),3)*1.3,b:.25+Math.random()*.6,f:.6+Math.random()*2.6,p:Math.random()*TAU,z:.02+Math.random()*.06}); }
     seed(); addEventListener('resize',seed);
@@ -103,10 +107,10 @@
     function spawn(){ var W=F.W(), H=F.H(), fromL=Math.random()<.5;
       var p0=[fromL?-60:W+60, rnd(H*.15,H*.85)], p3=[fromL?W+60:-60, rnd(H*.05,H*.7)];
       var p1=[rnd(W*.15,W*.5), rnd(0,H)], p2=[rnd(W*.5,W*.85), rnd(0,H)];
-      list.push({kind:'fly',P:[p0,p1,p2,p3],t:0,dur:rnd(12,18),size:rnd(18,26),ph:Math.random(),fs:rnd(1.4,2),rgb:[118,146,255]}); }
+      list.push({kind:'fly',P:[p0,p1,p2,p3],t:0,dur:rnd(12,18),size:rnd(18,26),ph:Math.random(),fs:rnd(1.4,2),rgb:TINT}); }
     /* посадка: бабочка прилетает к элементу и сидит, медленно складывая крылья */
     function land(el){ if(still)return; var W=F.W(), H=F.H();
-      spots.push({el:el,x:-80,y:H*.3,size:+(el.dataset.size||30),ph:0,fs:2.2,landed:0,rgb:[118,146,255],dx:+(el.dataset.dx||0),dy:+(el.dataset.dy||0)}); }
+      spots.push({el:el,x:-80,y:H*.3,size:+(el.dataset.size||30),ph:0,fs:2.2,landed:0,rgb:TINT,dx:+(el.dataset.dx||0),dy:+(el.dataset.dy||0)}); }
     function bpos(P,t){ var u=1-t; return [u*u*u*P[0][0]+3*u*u*t*P[1][0]+3*u*t*t*P[2][0]+t*t*t*P[3][0], u*u*u*P[0][1]+3*u*u*t*P[1][1]+3*u*t*t*P[2][1]+t*t*t*P[3][1]]; }
     var dirty=true;
     function f(now){ var t=(now-t0)/1000, dt=Math.min(.05,(now-(last||now))/1000); last=now; var W=F.W(), H=F.H();
@@ -129,17 +133,17 @@
       /* бабочка заставки и луч проектора к точке, которую он сейчас рисует */
       if(cov){ var hd=drawButterfly(g,cov);
         if(covSrc&&hd){ g.save(); g.globalCompositeOperation='lighter';
-          var gr=g.createLinearGradient(covSrc[0],covSrc[1],hd[0],hd[1]); gr.addColorStop(0,'rgba(150,170,255,.9)'); gr.addColorStop(1,'rgba(150,170,255,.35)');
+          var gr=g.createLinearGradient(covSrc[0],covSrc[1],hd[0],hd[1]); gr.addColorStop(0,'rgba(240,206,166,.9)'); gr.addColorStop(1,'rgba(240,206,166,.35)');
           g.strokeStyle=gr; g.lineWidth=4; g.globalAlpha=.35; g.beginPath(); g.moveTo(covSrc[0],covSrc[1]); g.lineTo(hd[0],hd[1]); g.stroke();
           g.lineWidth=1; g.globalAlpha=.9; g.stroke();
-          var sp=sprite([150,170,255]); g.globalAlpha=1; g.drawImage(sp,hd[0]-9,hd[1]-9,18,18); g.drawImage(sp,covSrc[0]-8,covSrc[1]-8,16,16); g.restore(); } }
+          var sp=sprite([240,206,166]); g.globalAlpha=1; g.drawImage(sp,hd[0]-9,hd[1]-9,18,18); g.drawImage(sp,covSrc[0]-8,covSrc[1]-8,16,16); g.restore(); } }
       requestAnimationFrame(f); }
     requestAnimationFrame(f);
     /* стая из одной точки: бабочки разлетаются в разные стороны и вверх */
     function burst(x,y,n){ if(still)return; var W=F.W(), H=F.H(), D=Math.max(W,H);
       for(var i=0;i<n;i++){ var a=-Math.PI/2+(Math.random()-.5)*Math.PI*1.6, r1=rnd(60,160), r2=D*rnd(.35,.6);
         list.push({kind:'fly',P:[[x+rnd(-20,20),y+rnd(-20,20)],[x+Math.cos(a)*r1+rnd(-40,40),y+Math.sin(a)*r1],[x+Math.cos(a)*r2,y+Math.sin(a)*r2+rnd(-80,80)],[x+Math.cos(a)*D*1.1,y+Math.sin(a)*D*1.1]],
-          t:0,dur:rnd(5,8.5),size:rnd(16,30),ph:Math.random(),fs:rnd(2.2,3),rgb:[118,146,255]}); } }
+          t:0,dur:rnd(5,8.5),size:rnd(16,30),ph:Math.random(),fs:rnd(2.2,3),rgb:TINT}); } }
     return {start:function(){ opened=true; if(!still)spawn(); },land:land,burst:burst,cover:function(b,src){ cov=b; covSrc=src||null; },g:g}; }
 
   /* ---------- линии, которые прочерчивает лазерная точка: svg path с классом lz ----------
@@ -181,7 +185,7 @@
       g.clearRect(0,0,W,H); g.globalCompositeOperation='lighter'; var dot=o.dot||3.2;
       for(var i=0;i<n;i++){ if(Math.random()<.03)continue; var p=pts[i]; g.globalAlpha=.75+Math.random()*.25; g.drawImage(spr,p[0]-dot,p[1]-dot,dot*2,dot*2); hx=p; }
       /* луч от проектора над надписью к точке, которую он сейчас ставит */
-      if(k<1&&hx){ var sx=W/2, sy=-H*.6; var gr=g.createLinearGradient(sx,sy,hx[0],hx[1]); gr.addColorStop(0,'rgba(150,170,255,0)'); gr.addColorStop(1,'rgba(150,170,255,.85)');
+      if(k<1&&hx){ var sx=W/2, sy=-H*.6; var gr=g.createLinearGradient(sx,sy,hx[0],hx[1]); gr.addColorStop(0,'rgba(240,206,166,0)'); gr.addColorStop(1,'rgba(240,206,166,.85)');
         g.globalAlpha=1; g.strokeStyle=gr; g.lineWidth=1; g.beginPath(); g.moveTo(sx,sy); g.lineTo(hx[0],hx[1]); g.stroke(); g.drawImage(spr,hx[0]-8,hx[1]-8,16,16); }
       g.globalAlpha=1; g.globalCompositeOperation='source-over';
       if(k>=1&&!done){ done=true; o.onDone&&o.onDone(); }
